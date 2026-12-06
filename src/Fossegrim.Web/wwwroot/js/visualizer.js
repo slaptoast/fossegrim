@@ -251,12 +251,13 @@ function startLoop(v) {
         return;
     }
     setStatus(v, "running");
-    scheduleCycle(v);
     const loop = () => {
         v.visualizer.render();
         v.frame = requestAnimationFrame(loop);
     };
     v.frame = requestAnimationFrame(loop);
+    // After v.frame is set: scheduleCycle only runs while the loop does.
+    scheduleCycle(v);
 }
 
 function loadLibraries() {
@@ -304,8 +305,14 @@ function scheduleCycle(v) {
     if (v.cycling && v.frame) {
         v.cycleTimer = setTimeout(() => {
             if (view === v && v.frame) {
-                showPreset(v, v.index + 1, BLEND_SECONDS);
+                // Schedule the next change first, so a preset that fails to load
+                // can't end the cycle.
                 scheduleCycle(v);
+                try {
+                    showPreset(v, v.index + 1, BLEND_SECONDS);
+                } catch {
+                    // Leave the current preset up; the next change tries another.
+                }
             }
         }, CYCLE_SECONDS * 1000);
     }

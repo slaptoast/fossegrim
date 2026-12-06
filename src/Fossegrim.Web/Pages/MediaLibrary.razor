@@ -56,7 +56,7 @@
         Appearance.Changed += OnAppearanceChanged;
     }
 
-    // Default layout on the 24-column grid; rows are 40px. Up next, the player and album art start hidden.
+    // Default layout on the 24-column grid; rows are 40px. Up next, the player, album art and the Recently added modules start hidden.
     private IReadOnlyList<ModuleGrid.ModuleDefinition> BuildModules(bool includeAlbumArt)
     {
         List<ModuleGrid.ModuleDefinition> modules =
@@ -74,6 +74,8 @@
             new("player", "Player", new LayoutItem { Id = "player", X = 16, Y = 32, W = 8, H = 10, Hidden = true }, PlayerModule, MinW: 6, MinH: 4),
             new("favorites", "Favourites", new LayoutItem { Id = "favorites", X = 0, Y = 42, W = 24, H = 12 }, FavoritesPanel, MinW: 8, MinH: 6),
             new("equalizer", "Equalizer", new LayoutItem { Id = "equalizer", X = 0, Y = 54, W = 12, H = 8 }, EqualizerPanel, MinW: 8, MinH: 6),
+            new("addedalbums", "Recently added albums", new LayoutItem { Id = "addedalbums", X = 0, Y = 62, W = 8, H = 10, Hidden = true }, AddedAlbumsModule),
+            new("addedtracks", "Recently added tracks", new LayoutItem { Id = "addedtracks", X = 8, Y = 62, W = 8, H = 10, Hidden = true }, AddedTracksModule),
         ];
         if (includeAlbumArt)
         {
@@ -123,6 +125,10 @@
     private RenderFragment RecentAlbumsModule => @<RecentAlbums />;
 
     private RenderFragment RecentTracksModule => @<RecentTracks />;
+
+    private RenderFragment AddedAlbumsModule => @<AddedAlbums />;
+
+    private RenderFragment AddedTracksModule => @<AddedTracks />;
 
     private RenderFragment VisualizerPanel => @<VisualizerModule />;
 

@@ -35,6 +35,22 @@
                 }
             </div>
         }
+
+        @* Shown only in fullscreen (see app.css), and stays up when the controls hide. *@
+        @if (PlayerState.CurrentTrack is { } track)
+        {
+            <div class="visualizer-now-playing">
+                <CoverArt AlbumId="track.CoverAlbumId()" Size="256" Class="visualizer-now-playing-cover" />
+                <div class="visualizer-now-playing-info">
+                    <span class="visualizer-now-playing-title">@(track.Title ?? "Unknown")</span>
+                    <span class="visualizer-now-playing-artist">@(track.ArtistName ?? "Unknown Artist")</span>
+                    @if (!string.IsNullOrWhiteSpace(track.Album))
+                    {
+                        <span class="visualizer-now-playing-album">@track.Album</span>
+                    }
+                </div>
+            </div>
+        }
     </div>
 
     <div class="visualizer-footer">
@@ -143,13 +159,18 @@
     private async void OnPlayerChanged()
     {
         var track = PlayerState.CurrentTrack;
-        if (track is null || track.Id == _shownTrackId)
+        if (track?.Id == _shownTrackId)
         {
             return;
         }
 
-        _shownTrackId = track.Id;
-        await InvokeAsync(() => CallAsync("showTitle", track.Title));
+        _shownTrackId = track?.Id;
+        // Refreshes the fullscreen now-playing card.
+        await InvokeAsync(StateHasChanged);
+        if (track is not null)
+        {
+            await InvokeAsync(() => CallAsync("showTitle", track.Title));
+        }
     }
 
     private async Task ToggleCycleAsync()

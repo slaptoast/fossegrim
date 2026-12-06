@@ -535,6 +535,39 @@ body {
 .visualizer-module.is-fullscreen.is-idle .visualizer-header,
 .visualizer-module.is-fullscreen.is-idle .visualizer-footer { opacity: 0; }
 .visualizer-module.is-fullscreen .visualizer-header:focus-within { opacity: 1; }
+/* Fullscreen now-playing card, bottom left above the footer. It stays up when the
+   bars hide; the text keeps a shadow so it reads over any preset. */
+.visualizer-now-playing { display: none; }
+.visualizer-module.is-fullscreen .visualizer-now-playing {
+    position: fixed;
+    left: var(--space-24);
+    bottom: calc(var(--bar-height) + var(--space-16));
+    z-index: 1;
+    display: flex;
+    align-items: flex-end;
+    gap: var(--space-16);
+    max-width: min(640px, calc(100vw - 48px));
+    pointer-events: none;
+    color: #fff;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8), 0 0 12px rgba(0, 0, 0, 0.5);
+}
+.visualizer-now-playing .visualizer-now-playing-cover {
+    width: 112px;
+    height: 112px;
+    border-radius: var(--radius-md);
+    box-shadow: 0 4px 24px rgba(0, 0, 0, 0.6);
+}
+.visualizer-now-playing .visualizer-now-playing-cover .album-art-placeholder { font-size: 2.5rem; }
+.visualizer-now-playing-info { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.visualizer-now-playing-info span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.visualizer-now-playing-title { font-size: 1.5rem; font-weight: 700; line-height: 1.2; }
+.visualizer-now-playing-artist { font-size: 1rem; font-weight: 600; opacity: 0.9; }
+.visualizer-now-playing-album { font-size: 0.875rem; opacity: 0.75; }
+@media (max-width: 600px) {
+    .visualizer-module.is-fullscreen .visualizer-now-playing { left: var(--space-16); gap: var(--space-12); }
+    .visualizer-now-playing .visualizer-now-playing-cover { width: 72px; height: 72px; }
+    .visualizer-now-playing-title { font-size: 1.125rem; }
+}
 @media (prefers-reduced-motion: reduce) {
     .visualizer-module.is-fullscreen .visualizer-header,
     .visualizer-module.is-fullscreen .visualizer-footer { transition: none; }

@@ -36,7 +36,7 @@ public class SmtpMailTransport : IMailTransport
         {
             await client.AuthenticateAsync(settings.UserName, settings.Password ?? "", cancellationToken);
         }
-        await client.SendAsync(message, cancellationToken);
+        await client.SendAsync(new MailKit.SendRequest(message), cancellationToken);
         await client.DisconnectAsync(true, cancellationToken);
     }
 }

@@ -28,7 +28,7 @@
                     var index = i;
                     var track = _tracks[i];
                     <li class="album-item random-track playable" @key="track.Id" title="Play" @onclick="() => PlayFromAsync(index)"
-                        @oncontextmenu="e => ShowContextMenu(e, index)" @oncontextmenu:preventDefault="true">
+                        @oncontextmenu="e => _menu?.ShowTrack(e, track, () => PlayFromAsync(index))" @oncontextmenu:preventDefault="true">
                         <CoverArt AlbumId="track.CoverAlbumId()" Playable="true" />
                         <div class="album-title">@(track.Title ?? "Unknown")</div>
                         <div class="album-artist">@(track.ArtistName ?? "Unknown Artist")</div>
@@ -47,25 +47,16 @@
     </div>
 </div>
 
-<ContextMenu IsOpen="_contextMenuOpen" X="_contextMenuX" Y="_contextMenuY" Actions="_contextMenuActions" OnClose="() => _contextMenuOpen = false" />
-
-<AddToPlaylistModal IsOpen="_showAddToPlaylist" MediaItemIds="_addToPlaylistIds" OnClose="() => _showAddToPlaylist = false" />
+<LibraryMenu @ref="_menu" />
 
 @code {
     private const int Count = 10;
+    private LibraryMenu? _menu;
 
     private IReadOnlyList<MediaItemDto> _tracks = [];
     private string _order = RecentOrders.Recent;
     private bool _loading = true;
     private string? _error;
-
-    private bool _contextMenuOpen;
-    private double _contextMenuX;
-    private double _contextMenuY;
-    private IReadOnlyList<ContextMenuAction> _contextMenuActions = [];
-
-    private bool _showAddToPlaylist;
-    private IReadOnlyList<Guid> _addToPlaylistIds = [];
 
     protected override async Task OnInitializedAsync()
     {
@@ -111,26 +102,6 @@
     // The clicked track, then the ones listed after it.
     private Task PlayFromAsync(int index) =>
         index < _tracks.Count ? PlayerState.PlayQueueAsync(_tracks.Skip(index).ToList()) : Task.CompletedTask;
-
-    private void ShowContextMenu(MouseEventArgs e, int index)
-    {
-        var track = _tracks[index];
-        _contextMenuX = e.ClientX;
-        _contextMenuY = e.ClientY;
-        _contextMenuActions =
-        [
-            new("Play", () => PlayFromAsync(index)),
-            new("Add to next in queue", () => PlayerState.AddToQueueNextAsync([track.Id])),
-            new("Add to end of queue", () => PlayerState.AddToQueueEndAsync([track.Id])),
-            new("Add to playlist...", () =>
-            {
-                _addToPlaylistIds = [track.Id];
-                _showAddToPlaylist = true;
-                return Task.CompletedTask;
-            }),
-        ];
-        _contextMenuOpen = true;
-    }
 
     public void Dispose() => PlayerState.ListenRecorded -= OnListenRecorded;
 }

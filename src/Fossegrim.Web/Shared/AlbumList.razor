@@ -1,10 +1,6 @@
 @inject FossegrimApiClient ApiClient
 @inject PlayerState PlayerState
-@inject AuthenticationStateProvider AuthStateProvider
-@inject NavigationManager Navigation
-@inject AlbumArtEditorState AlbumArtEditor
 @inject ScanStatusService Scans
-@inject ToastService Toasts
 @inject FavoritesService Favorites
 @implements IDisposable
 
@@ -24,7 +20,7 @@
             <ul class="album-list">
                 @foreach (var album in _result.Items)
                 {
-                    <li class="album-item" @oncontextmenu="e => ShowContextMenu(e, album)"
+                    <li class="album-item" @oncontextmenu="e => _menu?.ShowAlbum(e, album)"
                         @onpointerenter="e => _hover?.EnterAlbum(e, album.Id)" @onpointerleave="() => _hover?.Leave()" @oncontextmenu:preventDefault="true">
                         <CoverArt AlbumId="album.Id" OnPlay="() => PlayAlbumAsync(album)" />
                         <div class="album-title">@album.Name</div>
@@ -45,11 +41,9 @@
     <Pager CurrentPage="_page" CurrentPageChanged="LoadAsync" TotalPages="_result?.TotalPages ?? 1" />
 </div>
 
-<ContextMenu IsOpen="_contextMenuOpen" X="_contextMenuX" Y="_contextMenuY" Actions="_contextMenuActions" OnClose="CloseContextMenu" />
+<LibraryMenu @ref="_menu" />
 
 <HoverCard @ref="_hover" />
-
-<AddToPlaylistModal IsOpen="_showAddToPlaylist" MediaItemIds="_addToPlaylistIds" OnClose="() => _showAddToPlaylist = false" />
 
 @code {
     private HoverCard? _hover;
@@ -85,22 +79,12 @@
     private string? _loadedQuery;
     private int _page = 1;
     private BrowseQuery? _lastQuery;
-    private bool _isAdmin;
+    private LibraryMenu? _menu;
 
-    private bool _contextMenuOpen;
-    private double _contextMenuX;
-    private double _contextMenuY;
-    private IReadOnlyList<ContextMenuAction> _contextMenuActions = [];
-
-    private bool _showAddToPlaylist;
-    private IReadOnlyList<Guid> _addToPlaylistIds = [];
-
-    protected override async Task OnInitializedAsync()
+    protected override void OnInitialized()
     {
         Scans.LibraryChanged += OnLibraryChanged;
         Favorites.Changed += OnFavoritesChanged;
-        var state = await AuthStateProvider.GetAuthenticationStateAsync();
-        _isAdmin = state.User.IsInRole("Admin");
     }
 
     // First load, and again whenever the search page's query changes.
@@ -173,67 +157,6 @@
             await PlayerState.PlayAlbumAsync(album.Id, tracks);
         }
     }
-
-    private async Task<IReadOnlyList<Guid>> TrackIdsAsync(AlbumListItemDto album) =>
-        (await ApiClient.GetAlbumTracksAsync(album.Id)).Select(t => t.Id).ToList();
-
-    private void ShowContextMenu(MouseEventArgs e, AlbumListItemDto album)
-    {
-        _contextMenuX = e.ClientX;
-        _contextMenuY = e.ClientY;
-
-        var actions = new List<ContextMenuAction>
-        {
-            new("Add to next in queue", async () => await PlayerState.AddToQueueNextAsync(await TrackIdsAsync(album))),
-            new("Add to end of queue", async () => await PlayerState.AddToQueueEndAsync(await TrackIdsAsync(album))),
-            new("Add to playlist...", async () => OpenAddToPlaylist(await TrackIdsAsync(album))),
-            Favorites.IsFavorite(FavoriteKinds.Albums, album.Id)
-                ? new ContextMenuAction("Remove from favourites", () => Favorites.SetAsync(FavoriteKinds.Albums, album.Id, false))
-                : new ContextMenuAction("Add to favourites", () => Favorites.SetAsync(FavoriteKinds.Albums, album.Id, true)),
-        };
-
-        if (_isAdmin)
-        {
-            actions.Add(new ContextMenuAction("Edit all tags", async () =>
-                Navigation.NavigateTo($"/tags/edit?ids={Uri.EscapeDataString(string.Join(',', await TrackIdsAsync(album)))}")));
-            if (AlbumArtEditor.IsAvailable)
-            {
-                actions.Add(new ContextMenuAction("Edit album art", () =>
-                {
-                    AlbumArtEditor.Open(new AlbumArtTarget(album.Id, album.Name, album.Artists.FirstOrDefault()?.Name));
-                    return Task.CompletedTask;
-                }));
-            }
-            actions.Add(new ContextMenuAction("Rename files...", async () =>
-                Navigation.NavigateTo($"/files/rename?ids={Uri.EscapeDataString(string.Join(',', await TrackIdsAsync(album)))}")));
-            actions.Add(new ContextMenuAction("Rescan album", () => RescanAsync(album)));
-        }
-
-        _contextMenuActions = actions;
-        _contextMenuOpen = true;
-    }
-
-    private void CloseContextMenu() => _contextMenuOpen = false;
-
-    private async Task RescanAsync(AlbumListItemDto album)
-    {
-        try
-        {
-            await Scans.RescanAlbumAsync(album.Id);
-            Toasts.Show($"Rescanning {album.Name}");
-        }
-        catch (Exception ex)
-        {
-            Toasts.Show($"Couldn't rescan {album.Name}: {ex.Message}");
-        }
-    }
-
-    private void OpenAddToPlaylist(IReadOnlyList<Guid> mediaItemIds)
-    {
-        _addToPlaylistIds = mediaItemIds;
-        _showAddToPlaylist = true;
-    }
-
 
     public void Dispose()
     {

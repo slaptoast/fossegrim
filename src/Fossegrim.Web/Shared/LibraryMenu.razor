@@ -1,0 +1,187 @@
+@inject FossegrimApiClient ApiClient
+@inject PlayerState PlayerState
+@inject FavoritesService Favorites
+@inject AlbumArtEditorState AlbumArtEditor
+@inject ScanStatusService Scans
+@inject ToastService Toasts
+@inject NavigationManager Navigation
+@inject AuthenticationStateProvider AuthStateProvider
+
+@* The right-click menu for every list of albums, artists or tracks, so each
+   kind gets the same actions wherever it's listed:
+
+     Play · Add to next in queue · Add to end of queue · Add to playlist... ·
+     Add to / Remove from favourites
+     Admins also get: Edit tags · Edit album art (on the Library page) ·
+     Rename file(s)... · Rescan (albums and artists)
+
+   A list puts one of these on the page and calls ShowAlbum, ShowArtist or
+   ShowTrack from its @oncontextmenu. It passes its own Play when playing
+   means more than the item (e.g. a track and the ones listed after it). *@
+<ContextMenu IsOpen="_open" X="_x" Y="_y" Actions="_actions" OnClose="() => _open = false" />
+
+<AddToPlaylistModal IsOpen="_showAddToPlaylist" MediaItemIds="_addToPlaylistIds" OnClose="() => _showAddToPlaylist = false" OnAdded="OnAddedToPlaylist" />
+
+@code {
+    // Told the playlist tracks were added to (e.g. so an open playlist can reload).
+    [Parameter]
+    public EventCallback<Guid> OnAddedToPlaylist { get; set; }
+
+    private bool _open;
+    private double _x;
+    private double _y;
+    private IReadOnlyList<ContextMenuAction> _actions = [];
+
+    private bool _showAddToPlaylist;
+    private IReadOnlyList<Guid> _addToPlaylistIds = [];
+
+    private bool _isAdmin;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var state = await AuthStateProvider.GetAuthenticationStateAsync();
+        _isAdmin = state.User.IsInRole("Admin");
+    }
+
+    /// <summary>An album: play plays it from the first track unless <paramref name="play"/> says otherwise.</summary>
+    public void ShowAlbum(MouseEventArgs e, AlbumListItemDto album, Func<Task>? play = null) =>
+        ShowAlbum(e, album.Id, album.Name, album.Artists.FirstOrDefault()?.Name, play);
+
+    public void ShowAlbum(MouseEventArgs e, Guid albumId, string name, string? artistName, Func<Task>? play = null)
+    {
+        Func<Task<IReadOnlyList<Guid>>> trackIds = async () => (await ApiClient.GetAlbumTracksAsync(albumId)).Select(t => t.Id).ToList();
+
+        var actions = Common("Play album", play ?? (() => PlayAlbumAsync(albumId)), trackIds, FavoriteKinds.Albums, albumId);
+        if (_isAdmin)
+        {
+            actions.Add(new("Edit all tags", async () => Navigation.NavigateTo(Url("/tags/edit", await trackIds()))));
+            AddAlbumArt(actions, albumId, name, artistName);
+            actions.Add(new("Rename files...", async () => Navigation.NavigateTo(Url("/files/rename", await trackIds()))));
+            actions.Add(new("Rescan album", () => RescanAsync(name, () => Scans.RescanAlbumAsync(albumId))));
+        }
+        Open(e, actions);
+    }
+
+    /// <summary>An artist: play plays everything by them unless <paramref name="play"/> says otherwise.</summary>
+    public void ShowArtist(MouseEventArgs e, ArtistListItemDto artist, Func<Task>? play = null)
+    {
+        Func<Task<IReadOnlyList<Guid>>> trackIds = async () => (await ApiClient.GetArtistTracksAsync(artist.Id)).Select(t => t.Id).ToList();
+
+        var actions = Common("Play", play ?? (() => PlayArtistAsync(artist)), trackIds, FavoriteKinds.Artists, artist.Id);
+        if (_isAdmin)
+        {
+            actions.Add(new("Edit all tags", async () => Navigation.NavigateTo(Url("/tags/edit", await trackIds()))));
+            actions.Add(new("Rename files...", async () => Navigation.NavigateTo(Url("/files/rename", await trackIds()))));
+            actions.Add(new("Rescan artist", () => RescanAsync(artist.Name, () => Scans.RescanArtistAsync(artist.Id))));
+        }
+        Open(e, actions);
+    }
+
+    /// <summary>
+    /// A track. <paramref name="editTags"/> lets a list edit in place (and reload
+    /// after); without it, Edit tags opens the tag editor page.
+    /// </summary>
+    public void ShowTrack(MouseEventArgs e, MediaItemDto track, Func<Task>? play = null, Func<Task>? editTags = null)
+    {
+        IReadOnlyList<Guid> ids = [track.Id];
+
+        var actions = Common("Play", play ?? (() => PlayerState.PlayAsync(track)), () => Task.FromResult(ids), FavoriteKinds.Tracks, track.Id);
+        if (_isAdmin)
+        {
+            actions.Add(new("Edit tags", editTags ?? (() => Go(Url("/tags/edit", ids)))));
+            if (track.Albums.FirstOrDefault() is { } album)
+            {
+                AddAlbumArt(actions, album.Id, album.Name, track.ArtistName);
+            }
+            actions.Add(new("Rename file...", () => Go(Url("/files/rename", ids))));
+        }
+        Open(e, actions);
+    }
+
+    private List<ContextMenuAction> Common(string playLabel, Func<Task> play, Func<Task<IReadOnlyList<Guid>>> trackIds, string favoriteKind, Guid id) =>
+    [
+        new(playLabel, play),
+        new("Add to next in queue", async () => await PlayerState.AddToQueueNextAsync(await trackIds())),
+        new("Add to end of queue", async () => await PlayerState.AddToQueueEndAsync(await trackIds())),
+        new("Add to playlist...", async () =>
+        {
+            _addToPlaylistIds = await trackIds();
+            _showAddToPlaylist = true;
+            StateHasChanged();
+        }),
+        Favorites.IsFavorite(favoriteKind, id)
+            ? new("Remove from favourites", () => Favorites.SetAsync(favoriteKind, id, false))
+            : new("Add to favourites", () => Favorites.SetAsync(favoriteKind, id, true)),
+    ];
+
+    // Only on the Library page, where the album art module can open.
+    private void AddAlbumArt(List<ContextMenuAction> actions, Guid albumId, string albumName, string? artistName)
+    {
+        if (AlbumArtEditor.IsAvailable)
+        {
+            actions.Add(new("Edit album art", () =>
+            {
+                AlbumArtEditor.Open(new AlbumArtTarget(albumId, albumName, artistName));
+                return Task.CompletedTask;
+            }));
+        }
+    }
+
+    private void Open(MouseEventArgs e, List<ContextMenuAction> actions)
+    {
+        _x = e.ClientX;
+        _y = e.ClientY;
+        _actions = actions;
+        _open = true;
+        StateHasChanged();
+    }
+
+    private static string Url(string path, IReadOnlyList<Guid> ids) => $"{path}?ids={Uri.EscapeDataString(string.Join(',', ids))}";
+
+    private Task Go(string url)
+    {
+        Navigation.NavigateTo(url);
+        return Task.CompletedTask;
+    }
+
+    private async Task PlayAlbumAsync(Guid albumId)
+    {
+        var tracks = await ApiClient.GetAlbumTracksAsync(albumId);
+        if (tracks.Count > 0)
+        {
+            await PlayerState.PlayAlbumAsync(albumId, tracks);
+        }
+    }
+
+    // Everything by the artist, oldest album first, each album in track order.
+    private async Task PlayArtistAsync(ArtistListItemDto artist)
+    {
+        try
+        {
+            var tracks = await ApiClient.GetArtistTracksAsync(artist.Id);
+            if (tracks.Count == 0)
+            {
+                Toasts.Show($"{artist.Name} has no tracks to play.");
+                return;
+            }
+            await PlayerState.PlayQueueAsync(tracks);
+        }
+        catch (Exception ex)
+        {
+            Toasts.Show($"Couldn't play {artist.Name}: {ex.Message}");
+        }
+    }
+
+    private async Task RescanAsync(string name, Func<Task> rescan)
+    {
+        try
+        {
+            await rescan();
+            Toasts.Show($"Rescanning {name}");
+        }
+        catch (Exception ex)
+        {
+            Toasts.Show($"Couldn't rescan {name}: {ex.Message}");
+        }
+    }
+}

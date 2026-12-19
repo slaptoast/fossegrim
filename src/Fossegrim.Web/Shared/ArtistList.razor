@@ -1,7 +1,5 @@
 @inject FossegrimApiClient ApiClient
 @inject PlayerState PlayerState
-@inject AuthenticationStateProvider AuthStateProvider
-@inject NavigationManager Navigation
 @inject ScanStatusService Scans
 @inject ToastService Toasts
 @inject FavoritesService Favorites
@@ -25,7 +23,7 @@
                 {
                     <li class="artist-item playable" @onclick="() => PlayArtistAsync(artist)"
                         @onpointerenter="e => _hover?.EnterArtist(e, artist.Id)" @onpointerleave="() => _hover?.Leave()"
-                        @oncontextmenu="e => ShowContextMenu(e, artist)" @oncontextmenu:preventDefault="true">
+                        @oncontextmenu="e => _menu?.ShowArtist(e, artist, () => PlayArtistAsync(artist))" @oncontextmenu:preventDefault="true">
                         <div class="artist-info">
                             <div class="artist-avatar">
                                 @artist.Name.Substring(0, 1).ToUpperInvariant()
@@ -52,7 +50,7 @@
     <Pager CurrentPage="_page" CurrentPageChanged="LoadAsync" TotalPages="_result?.TotalPages ?? 1" />
 </div>
 
-<ContextMenu IsOpen="_contextMenuOpen" X="_contextMenuX" Y="_contextMenuY" Actions="_contextMenuActions" OnClose="CloseContextMenu" />
+<LibraryMenu @ref="_menu" />
 
 <HoverCard @ref="_hover" />
 
@@ -88,18 +86,12 @@
     private string? _loadedQuery;
     private int _page = 1;
     private BrowseQuery? _lastQuery;
-    private bool _isAdmin;
+    private LibraryMenu? _menu;
 
-    private bool _contextMenuOpen;
-    private double _contextMenuX;
-    private double _contextMenuY;
-    private IReadOnlyList<ContextMenuAction> _contextMenuActions = [];
-
-    protected override async Task OnInitializedAsync()
+    protected override void OnInitialized()
     {
         Scans.LibraryChanged += OnLibraryChanged;
         Favorites.Changed += OnFavoritesChanged;
-        _isAdmin = (await AuthStateProvider.GetAuthenticationStateAsync()).User.IsInRole("Admin");
     }
 
     // First load, and again whenever the search page's query changes.
@@ -160,32 +152,6 @@
         StateHasChanged();
     });
 
-    private void ShowContextMenu(MouseEventArgs e, ArtistListItemDto artist)
-    {
-        _contextMenuX = e.ClientX;
-        _contextMenuY = e.ClientY;
-
-        var actions = new List<ContextMenuAction>
-        {
-            new("Play", () => PlayArtistAsync(artist)),
-            new("Add to next in queue", async () => await PlayerState.AddToQueueNextAsync(await TrackIdsAsync(artist))),
-            new("Add to end of queue", async () => await PlayerState.AddToQueueEndAsync(await TrackIdsAsync(artist))),
-            FavoriteAction(FavoriteKinds.Artists, artist.Id),
-        };
-
-        if (_isAdmin)
-        {
-            actions.Add(new ContextMenuAction("Edit all tags", async () =>
-                Navigation.NavigateTo($"/tags/edit?ids={Uri.EscapeDataString(string.Join(',', await TrackIdsAsync(artist)))}")));
-            actions.Add(new ContextMenuAction("Rename files...", async () =>
-                Navigation.NavigateTo($"/files/rename?ids={Uri.EscapeDataString(string.Join(',', await TrackIdsAsync(artist)))}")));
-            actions.Add(new ContextMenuAction("Rescan artist", () => RescanAsync(artist)));
-        }
-
-        _contextMenuActions = actions;
-        _contextMenuOpen = true;
-    }
-
     // Everything by the artist, oldest album first, each album in track order.
     private async Task PlayArtistAsync(ArtistListItemDto artist)
     {
@@ -204,28 +170,6 @@
             Toasts.Show($"Couldn't play {artist.Name}: {ex.Message}");
         }
     }
-
-    private async Task<IReadOnlyList<Guid>> TrackIdsAsync(ArtistListItemDto artist) =>
-        (await ApiClient.GetArtistTracksAsync(artist.Id)).Select(t => t.Id).ToList();
-
-    private void CloseContextMenu() => _contextMenuOpen = false;
-
-    private async Task RescanAsync(ArtistListItemDto artist)
-    {
-        try
-        {
-            await Scans.RescanArtistAsync(artist.Id);
-            Toasts.Show($"Rescanning {artist.Name}");
-        }
-        catch (Exception ex)
-        {
-            Toasts.Show($"Couldn't rescan {artist.Name}: {ex.Message}");
-        }
-    }
-
-    private ContextMenuAction FavoriteAction(string kind, Guid id) => Favorites.IsFavorite(kind, id)
-        ? new("Remove from favourites", () => Favorites.SetAsync(kind, id, false))
-        : new("Add to favourites", () => Favorites.SetAsync(kind, id, true));
 
     public void Dispose()
     {

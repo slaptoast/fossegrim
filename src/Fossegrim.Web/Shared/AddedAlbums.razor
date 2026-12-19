@@ -24,7 +24,7 @@
             <ul class="album-list">
                 @foreach (var album in _albums)
                 {
-                    <li class="album-item" @key="album.Id" @oncontextmenu="e => ShowContextMenu(e, album)"
+                    <li class="album-item" @key="album.Id" @oncontextmenu="e => _menu?.ShowAlbum(e, album)"
                         @onpointerenter="e => _hover?.EnterAlbum(e, album.Id)" @onpointerleave="() => _hover?.Leave()" @oncontextmenu:preventDefault="true">
                         <CoverArt AlbumId="album.Id" OnPlay="() => PlayAlbumAsync(album)" />
                         <div class="album-title">@album.Name</div>
@@ -44,28 +44,19 @@
     </div>
 </div>
 
-<ContextMenu IsOpen="_contextMenuOpen" X="_contextMenuX" Y="_contextMenuY" Actions="_contextMenuActions" OnClose="() => _contextMenuOpen = false" />
+<LibraryMenu @ref="_menu" />
 
 <HoverCard @ref="_hover" />
-
-<AddToPlaylistModal IsOpen="_showAddToPlaylist" MediaItemIds="_addToPlaylistIds" OnClose="() => _showAddToPlaylist = false" />
 
 @code {
     private HoverCard? _hover;
 
     private const int Count = 10;
+    private LibraryMenu? _menu;
 
     private IReadOnlyList<AlbumListItemDto> _albums = [];
     private bool _loading = true;
     private string? _error;
-
-    private bool _contextMenuOpen;
-    private double _contextMenuX;
-    private double _contextMenuY;
-    private IReadOnlyList<ContextMenuAction> _contextMenuActions = [];
-
-    private bool _showAddToPlaylist;
-    private IReadOnlyList<Guid> _addToPlaylistIds = [];
 
     protected override async Task OnInitializedAsync()
     {
@@ -110,28 +101,6 @@
         {
             await PlayerState.PlayAlbumAsync(album.Id, tracks);
         }
-    }
-
-    // List items don't carry their tracks, so queueing fetches them.
-    private async Task<IReadOnlyList<Guid>> TrackIdsAsync(AlbumListItemDto album) =>
-        (await ApiClient.GetAlbumTracksAsync(album.Id)).Select(t => t.Id).ToList();
-
-    private void ShowContextMenu(MouseEventArgs e, AlbumListItemDto album)
-    {
-        _contextMenuX = e.ClientX;
-        _contextMenuY = e.ClientY;
-        _contextMenuActions =
-        [
-            new("Play album", () => PlayAlbumAsync(album)),
-            new("Add to next in queue", async () => await PlayerState.AddToQueueNextAsync(await TrackIdsAsync(album))),
-            new("Add to end of queue", async () => await PlayerState.AddToQueueEndAsync(await TrackIdsAsync(album))),
-            new("Add to playlist...", async () =>
-            {
-                _addToPlaylistIds = await TrackIdsAsync(album);
-                _showAddToPlaylist = true;
-            }),
-        ];
-        _contextMenuOpen = true;
     }
 
     public void Dispose() => Scans.LibraryChanged -= OnLibraryChanged;
